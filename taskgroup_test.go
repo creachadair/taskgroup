@@ -6,6 +6,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"reflect"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -240,6 +241,28 @@ func TestSingleTask(t *testing.T) {
 			<-s.Done()
 			if got := s.Wait(); got != testValue {
 				t.Errorf("Got %q, want %q", got, testValue)
+			}
+		})
+	})
+
+	t.Run("Goexit", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			s := taskgroup.Go(func() int {
+				runtime.Goexit()
+				return 1
+			})
+			<-s.Done()
+
+			result := make(chan int, 1)
+			go func() { result <- s.Wait() }()
+			synctest.Wait()
+			select {
+			case got := <-result:
+				if got != 0 {
+					t.Errorf("Wait: got %d, want 0", got)
+				}
+			default:
+				t.Error("Wait blocked after Done closed")
 			}
 		})
 	})
