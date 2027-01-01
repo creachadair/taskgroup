@@ -4,21 +4,16 @@ package taskgroup
 // value is first created, and the caller can use the Wait method to block
 // until it has exited.
 type Single[T any] struct {
-	valc chan T
 	done chan struct{}
 	val  T
 }
 
 // Wait blocks until the task monitored by s has completed and returns the
-// value it reported. It is safe to call Wait from concurrent goroutines.
-// All callers will receive the same result.
+// value it reported. If the task terminates without returning a result (for
+// example, by calling runtime.Goexit), Wait returns the zero value of T.
+// It is safe to call Wait concurrently. All callers receive the same result.
 func (s *Single[T]) Wait() T {
-	if v, ok := <-s.valc; ok {
-		// This is the first call to receive a value:
-		// Update val and close the channel (in that order).
-		s.val = v
-		close(s.valc)
-	}
+	<-s.done
 	return s.val
 }
 
@@ -29,11 +24,12 @@ func (s *Single[T]) Done() <-chan struct{} { return s.done }
 // Go runs task in a new goroutine. The caller must call Wait to wait for the
 // task to return and collect its value.
 func Go[T any](task func() T) *Single[T] {
-	valc := make(chan T, 1) // N.B. This is closed by Wait.
-	done := make(chan struct{})
-	go func() { defer close(done); valc <- task() }()
-
-	return &Single[T]{valc: valc, done: done}
+	s := &Single[T]{done: make(chan struct{})}
+	go func() {
+		defer close(s.done)
+		s.val = task()
+	}()
+	return s
 }
 
 // Run runs task in a new goroutine. The caller must call Wait to wait for the
